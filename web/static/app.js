@@ -528,29 +528,98 @@ function renderSegments() {
 }
 
 // ===================== الإجراءات والحملات =====================
-function renderActions() {
-  const r = OVERVIEW.rfm;
-  $("#act-rows").replaceChildren(...r.segments.map((s) => {
-    const row = el("article", { class: "act-row", style: `--k:${SEG_COLOR[s.key]}` }, [
-      el("div", { class: "act-name" }, [el("i"), el("b", { text: s.name })]),
-      el("div", { class: "act-goal", text: s.goal }),
-      el("ul", { class: "act-list" }, s.actions.map((a) => el("li", { text: a }))),
-      el("button", { type: "button", class: "link-btn", text: `${fmt.format(s.customers)} عميل ←` }),
-    ]);
-    row.querySelector("button").addEventListener("click", () => { $("#rfm").value = s.key; location.hash = "#customers"; loadCustomers(); });
-    return row;
-  }));
-  const c = r.cards;
-  $("#act-cards").replaceChildren(
-    el("div", { class: "dcard" }, [el("small", { text: c.priority_audience.title }), el("b", { text: c.priority_audience.value }), el("span", { text: `${fmt.format(c.priority_audience.count)} عميل` })]),
-    el("div", { class: "dcard" }, [el("small", { text: c.low_cost_action.title }), el("b", { text: c.low_cost_action.value })]),
-    el("div", { class: "dcard" }, [el("small", { text: c.budget_protection.title }), el("b", { text: c.budget_protection.value }), el("span", { text: "الخصم مازوّدش حجم الطلب في الداتا" })]),
+function renderICP() {
+  const I = OVERVIEW.icp, segs = OVERVIEW.rfm.segments;
+  const nameOf = (k) => segs.find((x) => x.key === k).name.replace(/ \(.*\)/, "");
+  const card = (cls, title, sub, d, bullets) => el("article", { class: `panel icp-card ${cls}` }, [
+    el("div", { class: "i-head" }, [el("h2", { text: title }), el("span", { class: `chip ${cls === "good" ? "s-active" : ""}` }, [el("i"), sub])]),
+    el("div", { class: "icp-nums" }, [
+      el("div", {}, [el("b", { text: pct(d.customer_share) }), el("span", { text: `من العملاء (${fmt.format(d.customers)})` })]),
+      el("div", {}, [el("b", { text: pct(d.revenue_share) }), el("span", { text: "من الإيراد" })]),
+    ]),
+    el("p", { class: "hint", text: d.rule }),
+    el("ul", { class: "recs" }, bullets.map((t) => el("li", {}, [el("span", { class: "ck", style: `color:${cls === "good" ? "var(--good)" : "var(--muted)"}` }, icon(cls === "good" ? "checkCircle" : "info", { stroke: "currentColor" })), el("div", { text: t })]))),
+  ]);
+  const row = (k) => I.rows.find((r) => r.label === k);
+  const f = (r, v) => (r.fmt === "pct" ? pct(v) : r.fmt === "num1" ? fmt1.format(v) : fmt.format(v));
+  const ord = row("طلبات في السنة"), aov = row("متوسط قيمة الطلب");
+  $("#icp-cards").replaceChildren(
+    card("good", "العميل الكويس", nameOf("champions"), I.good, [
+      `بيطلب ${f(ord, ord.good)} مرة في السنة`, `متوسط طلبه ${f(aov, aov.good)}`, "آخر طلب له قريب دايمًا"]),
+    card("weak", "العميل اللي منستثمرش فيه", nameOf("lost"), I.weak, [
+      `بيطلب ${f(ord, ord.weak)} مرة في السنة`, `متوسط طلبه ${f(aov, aov.weak)}`, "آخر طلب له بعيد"]),
   );
+  $("#icp-th-good").textContent = nameOf("champions");
+  $("#icp-th-weak").textContent = nameOf("lost");
+  const body = [];
+  const section = (t) => body.push(el("tr", { class: "sec-row" }, el("td", { colspan: 4, text: t })));
+  const addRows = (g) => I.rows.filter((r) => r.group === g).forEach((r) => body.push(el("tr", {}, [
+    el("td", { text: r.label }), el("td", { class: "num", text: f(r, r.good) }), el("td", { class: "num", text: f(r, r.weak) }),
+    el("td", {}, r.real === null ? el("span", { class: "strength st-none", text: r.note || "متقسّمين بيه" })
+      : el("span", { class: `strength ${r.real ? "st-strong" : "st-none"}`, text: r.real ? "فرق حقيقي" : "مفيش فرق" })),
+  ])));
+  section("سلوك الشراء"); addRows("behavior");
+  section("صفات تانية (هنا بنشوف لو في عميل مثالي من بياناته)"); addRows("other");
+  $("#icp-table tbody").replaceChildren(...body);
+
+  const real = I.real_other.map((l) => row(l));
+  const items = [
+    ["check", "var(--good)", "اللي بيميّز العميل الكويس هو سلوكه",
+      `بيطلب ${f(ord, ord.good)} مرة في السنة مقابل ${f(ord, ord.weak)}، وقيمة طلبه ${f(aov, aov.good)} مقابل ${f(aov, aov.weak)}. عدد القطع في الطلب نفسه تقريبًا عند الاتنين.`,
+      `الـ 20% الأعلى إنفاقًا بيجيبوا ${pct(I.top20_share)} من الإيراد.`],
+    ["info", "var(--c1)", real.length ? "فرق حقيقي واحد في الصفات التانية" : "مفيش فرق حقيقي في الصفات التانية",
+      real.length ? real.map((r) => `${r.label}: ${f(r, r.good)} عند الكويس مقابل ${f(r, r.weak)} عند الضعيف.`).join(" ") : "الصفات الشخصية متشابهة بين الشريحتين.",
+      real.length ? "الفرق حقيقي لكن صغير، فمينفعش نبني عليه لوحده." : ""],
+    ["info", "var(--muted)", "مفيش فرق في: " + I.same_other.join("، "),
+      "يعني مينفعش نعرف العميل الكويس من مدينته أو نوعه أو مدة تسجيله. بنعرفه من سلوكه بعد ما يشتري كام مرة.",
+      "ولو الهدف جلب عملاء جداد، دي مش صفات نستهدف بيها."],
+    ["info", "var(--muted)", "مفيش عميل 'بيشتري بالخصم بس' ولا 'بيجي أول الشهر بس'",
+      `تفاوت نسبة الخصم بين العملاء ${I.discount_driven.ratio} وتفاوت أول الشهر ${I.payday_driven.ratio}. القيمة 1.0 معناها إن الفرق صدفة. اتحسبت على ${fmt.format(I.discount_driven.customers)} عميل عندهم 8 طلبات أو أكتر.`,
+      "فمفيش شريحة 'عملاء الخصم' نبني لها حملة."],
+  ];
+  $("#icp-findings").replaceChildren(...items.map(([ic, col, title, text, act]) => el("article", { class: "finding" }, [
+    el("div", { class: "ck", style: `color:${col}` }, icon(ic === "check" ? "checkCircle" : "info", { stroke: "currentColor" })),
+    el("div", { class: "body" }, [el("h3", { text: title }), el("p", { text }), act ? el("p", { class: "act", text: act }) : null]),
+  ])));
+  $("#icp-note").textContent = `بنعتبر الفرق حقيقي لو أكبر من ${I.z_real} انحرافات معيارية، عشان بنعمل أكتر من مقارنة. "سلوك الشراء" الشرائح متقسّمة بيه أصلًا، فالفرق فيه متوقع.`;
+}
+
+// ===================== الأتمتة والحملات =====================
+function renderActions() {
+  const A = OVERVIEW.automation;
+  $("#auto-note").textContent = A.note;
+  $("#act-rows").replaceChildren(...A.segments.map((s) => {
+    const st = s.status;
+    const detail = (k, v) => el("li", {}, [el("span", { class: "n", text: k }), el("span", { class: "m", text: v })]);
+    const card = el("article", { class: "panel auto-card", style: `--k:${SEG_COLOR[s.key]}` }, [
+      el("div", { class: "auto-head" }, [
+        el("div", { class: "act-name" }, [el("i"), el("h2", { text: s.name })]),
+        el("span", { class: "hint", text: s.goal }),
+        el("button", { type: "button", class: "link-btn", text: `${fmt.format(s.customers)} عميل ←` }),
+      ]),
+      el("div", { class: "auto-status" }, [
+        el("span", { class: "chip s-active" }, [el("i"), `نشط ${fmt.format(st.active || 0)}`]),
+        el("span", { class: "chip s-at_risk" }, [el("i"), `معرّض للغياب ${fmt.format(st.at_risk || 0)}`]),
+        el("span", { class: "chip s-lapsed" }, [el("i"), `غايب ${fmt.format(st.lapsed || 0)}`]),
+      ]),
+      el("ol", { class: "flow" }, s.steps.map((t) => el("li", { text: t }))),
+      el("ul", { class: "list kv" }, [
+        detail("النبرة", s.tone), detail("الرسالة", s.message), detail("التوقيت", s.timing),
+        detail("القناة المقترحة", s.channel), detail("مقياس النجاح", s.kpi), detail("تجنّبي", s.avoid),
+      ]),
+    ]);
+    card.querySelector(".link-btn").addEventListener("click", () => { $("#rfm").value = s.key; location.hash = "#customers"; loadCustomers(); });
+    return card;
+  }));
+  $("#act-cards").replaceChildren(...A.extra_groups.map((g) => el("article", { class: "panel" }, [
+    el("div", { class: "i-head" }, [el("h2", { text: g.name }), el("span", { class: "chip" }, [el("i"), `${fmt.format(g.customers)} عميل`])]),
+    el("p", { text: g.text }),
+  ])));
 }
 
 // ===================== التنقل =====================
 function showView(name) {
-  for (const v of ["overview", "customers", "segments", "actions", "profile"]) $(`#view-${v}`).classList.toggle("hidden", v !== name);
+  for (const v of ["overview", "customers", "segments", "icp", "actions", "profile"]) $(`#view-${v}`).classList.toggle("hidden", v !== name);
   const nav = name === "profile" ? "customers" : name;
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === nav));
   hideTip(); scrollTo(0, 0);
@@ -561,6 +630,7 @@ async function route() {
   try {
     if (h.startsWith("customer/")) { showView("profile"); await renderProfile(decodeURIComponent(h.slice(9))); }
     else if (h === "segments") { showView("segments"); renderSegments(); }
+    else if (h === "icp") { showView("icp"); renderICP(); }
     else if (h === "actions") { showView("actions"); renderActions(); }
     else if (h === "customers") { showView("customers"); await loadCustomers(); }
     else showView("overview");
@@ -575,7 +645,8 @@ async function route() {
   $("#nav-overview").append(icon("home"), "نظرة عامة");
   $("#nav-customers").append(icon("users"), "العملاء");
   $("#nav-segments").append(icon("chart"), "الشرائح (RFM)");
-  $("#nav-actions").append(icon("checkCircle"), "الإجراءات");
+  $("#nav-icp").append(icon("user"), "العميل المثالي (ICP)");
+  $("#nav-actions").append(icon("checkCircle"), "الأتمتة والحملات");
   $("#back").append(icon("back"), "رجوع لقايمة العملاء");
   $("#filters").addEventListener("submit", (e) => e.preventDefault());
   ["#q", "#city", "#user_type", "#status", "#rfm", "#sort"].forEach((s) => $(s).addEventListener(s === "#q" ? "input" : "change", scheduleLoad));

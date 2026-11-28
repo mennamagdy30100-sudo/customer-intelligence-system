@@ -19,6 +19,7 @@
         <a href="#overview" data-view="overview" id="nav-overview"></a>
         <a href="#customers" data-view="customers" id="nav-customers"></a>
         <a href="#segments" data-view="segments" id="nav-segments"></a>
+        <a href="#icp" data-view="icp" id="nav-icp"></a>
         <a href="#actions" data-view="actions" id="nav-actions"></a>
       </nav>
       <div class="side-foot" id="side-foot"></div>
@@ -123,14 +124,30 @@
         <p class="foot-note" id="seg-note"></p>
       </section>
 
-      <!-- ========== الإجراءات والحملات ========== -->
+      <!-- ========== العميل المثالي (ICP) ========== -->
+      <section id="view-icp" class="view hidden">
+        <header class="page-head">
+          <h1>العميل المثالي (ICP)</h1>
+          <p class="sub">مين العميل الكويس، ومين اللي مش محتاجين نستثمر فيه؟ مقارنة بالأرقام بين أفضل العملاء والضعاف.</p>
+        </header>
+        <div class="grid g-two" id="icp-cards"></div>
+        <article class="panel flush table-wrap">
+          <table id="icp-table"><thead><tr><th>الصفة</th><th id="icp-th-good"></th><th id="icp-th-weak"></th><th>الخلاصة</th></tr></thead><tbody></tbody></table>
+        </article>
+        <article class="panel" style="margin-top:16px"><h2>إيه اللي الداتا بتقوله</h2><div class="findings" id="icp-findings"></div></article>
+        <p class="foot-note" id="icp-note"></p>
+      </section>
+
+      <!-- ========== الأتمتة والحملات ========== -->
       <section id="view-actions" class="view hidden">
         <header class="page-head">
-          <h1>الإجراءات والحملات</h1>
-          <p class="sub">من الاستنتاج للإجراء: إيه اللي نعمله مع كل شريحة.</p>
+          <h1>الأتمتة والحملات</h1>
+          <p class="sub">لكل شريحة: متى الرسالة تتبعت، ولمين، وإيه شكلها، وإيه الخطوة اللي بعدها.</p>
         </header>
-        <div id="act-rows" class="act-rows"></div>
-        <div id="act-cards" class="cards3"></div>
+        <p class="notice" id="auto-note"></p>
+        <div id="act-rows" class="auto-rows"></div>
+        <h2 class="sec-title">مجموعات إضافية</h2>
+        <div id="act-cards" class="grid g-two"></div>
       </section>
 
       <!-- ========== ملف العميل ========== -->

@@ -679,6 +679,130 @@ overview["rfm"] = {
     },
 }
 
+# ---------- ICP: صفات العميل الكويس والعميل الضعيف + الأتمتة لكل شريحة ----------
+from math import sqrt, erf
+
+def _prop_z(k1, n1, k2, n2):
+    p = (k1 + k2) / (n1 + n2)
+    se = sqrt(p * (1 - p) * (1 / n1 + 1 / n2))
+    return (k1 / n1 - k2 / n2) / se if se else 0.0
+
+def _welch_z(a, b):
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    se = sqrt(a.var(ddof=1) / len(a) + b.var(ddof=1) / len(b))
+    return (a.mean() - b.mean()) / se if se else 0.0
+
+_PAYDAY = list(range(25, 32)) + [1, 2, 3]
+_GOOD, _WEAK = "champions", "lost"
+_og, _ow = _do[_do["seg"] == _GOOD], _do[_do["seg"] == _WEAK]
+_ug = _rf.loc[_rf["segment"] == _GOOD, "user_id"]
+_uw = _rf.loc[_rf["segment"] == _WEAK, "user_id"]
+_tenure = pd.Series({u: (data_end - pd.to_datetime(profiles[u]["signup_date"])).days for u in profiles})
+_prob = pd.Series({u: profiles[u].get("problem_rate") or 0 for u in profiles})
+Z_REAL = 3.0   # بنقبل الفرق كحقيقي بس لو أكبر من 3 انحرافات معيارية (عشان بنعمل أكتر من اختبار)
+
+icp_rows = []
+def _row(group, label, good, weak, fmt, z=None, note=""):
+    icp_rows.append({"group": group, "label": label, "good": round(float(good), 4), "weak": round(float(weak), 4),
+                     "fmt": fmt, "z": None if z is None else round(float(z), 1),
+                     "real": None if z is None else bool(abs(z) >= Z_REAL), "note": note})
+
+_rg, _rw = _rf[_rf["segment"] == _GOOD], _rf[_rf["segment"] == _WEAK]
+# 1) سلوك الشراء: الشرايح اتقسّمت بيه أصلًا، فالفرق هنا متوقع ومش اكتشاف
+_row("behavior", "طلبات في السنة", len(_og) / len(_ug) * 365 / _days_span, len(_ow) / len(_uw) * 365 / _days_span, "num1", None, "الشريحة متقسّمة بيه")
+_row("behavior", "أيام من آخر طلب (متوسط)", _rg["recency"].mean(), _rw["recency"].mean(), "int", None, "الشريحة متقسّمة بيه")
+_row("behavior", "إنفاق العميل الواحد", _rg["monetary"].mean(), _rw["monetary"].mean(), "int", None, "الشريحة متقسّمة بيه")
+_row("behavior", "متوسط قيمة الطلب", _og["spend"].mean(), _ow["spend"].mean(), "num1", _welch_z(_og["spend"], _ow["spend"]), "")
+_row("behavior", "قطع في الطلب", _og["items"].mean(), _ow["items"].mean(), "num1", _welch_z(_og["items"], _ow["items"]), "")
+# 2) صفات تانية: مش مقسوم بيها، فدي اللي بتقول لو في ICP حقيقي
+def _ptest(label, mask_g, mask_w, group="other"):
+    k1, n1, k2, n2 = int(mask_g.sum()), len(mask_g), int(mask_w.sum()), len(mask_w)
+    _row(group, label, k1 / n1, k2 / n2, "pct", _prop_z(k1, n1, k2, n2))
+_ptest("طلبات بخصم", _og["has_discount"].astype(bool), _ow["has_discount"].astype(bool))
+_ptest("طلبات أول/آخر الشهر (25 لـ 3)", _og["order_date"].dt.day.isin(_PAYDAY), _ow["order_date"].dt.day.isin(_PAYDAY))
+_ptest("طلبات أونلاين", _og["channel"] == "Online", _ow["channel"] == "Online")
+_ptest("عملاء Premium", _users_idx.loc[_ug, "user_type"] == "Premium", _users_idx.loc[_uw, "user_type"] == "Premium")
+_ptest("عملاء Business", _users_idx.loc[_ug, "user_type"] == "Business", _users_idx.loc[_uw, "user_type"] == "Business")
+_ptest("عملاء من القاهرة", _users_idx.loc[_ug, "city"] == "Cairo", _users_idx.loc[_uw, "city"] == "Cairo")
+_row("other", "مدة التسجيل (يوم)", _tenure[_ug].mean(), _tenure[_uw].mean(), "int", _welch_z(_tenure[_ug], _tenure[_uw]))
+_row("other", "نسبة الإلغاء والمرتجع", _prob[_ug].mean(), _prob[_uw].mean(), "pct", _welch_z(_prob[_ug], _prob[_uw]))
+
+# هل في عملاء "بيشتروا بالخصم بس" أو "بيجوا أول الشهر بس" أكتر من الصدفة؟
+def _overdispersion(flag):
+    g = _do.assign(f=flag.astype(int)).groupby("user_id")["f"].agg(["size", "sum"])
+    g = g[g["size"] >= 8]
+    p0 = g["sum"].sum() / g["size"].sum()
+    return float((g["sum"] / g["size"]).var() / (p0 * (1 - p0) / g["size"]).mean()), int(len(g))
+_od_disc, _od_n = _overdispersion(_do["has_discount"].astype(bool))
+_od_pay, _ = _overdispersion(_do["order_date"].dt.day.isin(_PAYDAY))
+
+_hm = _rf[(_rf["M"] >= 3) & (_rf["F"] <= 2)]
+_top20 = _rf.sort_values("monetary", ascending=False).head(int(len(_rf) * 0.2))["monetary"].sum() / _rf["monetary"].sum()
+_gs = next(s for s in rfm_segments if s["key"] == _GOOD)
+_ws = next(s for s in rfm_segments if s["key"] == _WEAK)
+
+overview["icp"] = {
+    "good": {"name": _gs["name"], "customers": _gs["customers"], "customer_share": _gs["customer_share"], "revenue_share": _gs["revenue_share"],
+             "rule": f"آخر طلب خلال {int(_rg['recency'].max())} يوم أو أقل، و{int(_rg['frequency'].min())} طلبات أو أكتر"},
+    "weak": {"name": _ws["name"], "customers": _ws["customers"], "customer_share": _ws["customer_share"], "revenue_share": _ws["revenue_share"],
+             "rule": "طلباتهم قليلة وآخر طلب بعيد"},
+    "rows": icp_rows,
+    "z_real": Z_REAL,
+    "real_other": [r["label"] for r in icp_rows if r["group"] == "other" and r["real"]],
+    "same_other": [r["label"] for r in icp_rows if r["group"] == "other" and not r["real"]],
+    "top20_share": round(float(_top20), 4),
+    "discount_driven": {"exists": bool(_od_disc > 1.3), "ratio": round(_od_disc, 2), "customers": _od_n,
+                        "text": "بنقارن تفاوت نسبة الخصم بين العملاء بالتفاوت اللي يحصل بالصدفة. النسبة 1.0 معناها إن الفرق بين العملاء صدفة."},
+    "payday_driven": {"exists": bool(_od_pay > 1.3), "ratio": round(_od_pay, 2)},
+    "high_value_low_freq": {"customers": int(len(_hm)), "revenue_share": round(float(_hm["monetary"].sum() / _rf["monetary"].sum()), 4),
+                            "avg_recency": int(_hm["recency"].mean()) if len(_hm) else 0},
+}
+
+# الأتمتة: قاعدة لكل شريحة. كل التوقيتات اقتراحات للتجربة مش نتايج مثبتة.
+def _chan_hint(seg):
+    d = seg["online_share"] - _all_online
+    if d > 0.03: return f"تطبيق أو واتساب (الأونلاين عندهم {pct_txt(seg['online_share'])} مقابل {pct_txt(_all_online)} للكل)"
+    if d < -0.03: return f"SMS أو رسالة في الفرع (الأونلاين عندهم {pct_txt(seg['online_share'])} مقابل {pct_txt(_all_online)} للكل)"
+    return f"أي قناة (مفيش فرق واضح في الأونلاين: {pct_txt(seg['online_share'])})"
+def pct_txt(x): return f"{round(x * 100)}%"
+
+_status_by_seg = {}
+for _u, _p in profiles.items():
+    _s = _p.get("rfm_segment")
+    if _s:
+        _status_by_seg.setdefault(_s, {"active": 0, "at_risk": 0, "lapsed": 0})
+        if _p.get("status_state") in _status_by_seg[_s]:
+            _status_by_seg[_s][_p["status_state"]] += 1
+
+AUTOMATION = {
+    "champions": {"tone": "دافئ وبيقدّر العميل", "message": "شكر + وصول مبكر لمنتجات جديدة، من غير كوبون.", "timing": "رسالة واحدة في الشهر بحد أقصى.",
+                  "kpi": "يفضلوا بنفس معدل الطلب.", "avoid": "خصم عام: نص طلباتهم بخصم أصلًا والخصم مزوّدش عدد القطع في الداتا.",
+                  "steps": ["بعد كل طلب مُسلَّم: شكر بسيط", "لو حالته بقت 'معرّض للغياب': تذكير شخصي", "كل شهر: رسالة بمنتج جديد"]},
+    "loyal": {"tone": "ودود ومقترِح", "message": "اقتراح فئة مكمّلة أو باقة. الهدف حجم السلة مش الخصم.", "timing": "بعد الطلب بـ 5 لـ 7 أيام.",
+              "kpi": "متوسط قيمة الطلب.", "avoid": "خصم على كل طلب.",
+              "steps": ["بعد الطلب بأسبوع: اقتراح فئة جديدة", "لو طلب منها: رسالة شكر", "لو مطلبش: تذكير عادي"]},
+    "potential": {"tone": "ترحيبي ومحفّز", "message": "تذكير + حافز محدود (حد أدنى للفاتورة) للطلب الجاي.", "timing": "عند معتاد العميل بين طلباته.",
+                  "kpi": "نسبة اللي بيعملوا طلب تاني وتالت.", "avoid": "حوافز كبيرة من أول مرة.",
+                  "steps": ["لما يقرّب معتاده: تذكير", "لو طلب: رسالة 'جاهز لطلبك الجاي'", "لو مطلبش: حافز بحد أدنى للفاتورة"]},
+    "at_risk": {"tone": "شخصي وهادي", "message": "تذكير الأول بدون خصم. لو مفيش رد، حافز مختار.", "timing": "أول ما يعدّي معتاده، وبعدها بأسبوع.",
+                "kpi": "نسبة الرجوع خلال 30 يوم.", "avoid": "الخصم قبل التذكير. اتصال متابعة لو الإلغاء عالي.",
+                "steps": ["أول ما يعدّي معتاده: تذكير شخصي", "بعد أسبوع لو مطلبش: حافز مختار", "بعد شهر لو مطلبش: يدخل في Lost"]},
+    "lost": {"tone": "خفيف وقصير", "message": "حملة سعر بس لما العائد يستاهل التكلفة.", "timing": "مرة كل 90 يوم بحد أقصى.",
+             "kpi": "نسبة الرجوع مقابل تكلفة الحملة.", "avoid": "ميزانية استبقاء كبيرة.",
+             "steps": ["مرة كل 90 يوم: رسالة رجوع", "لو رجع: ينتقل لشريحة Potential", "لو مرجعش بعد 3 مرات: وقف الرسايل"]},
+}
+overview["automation"] = {
+    "segments": [{
+        "key": s["key"], "name": s["name"], "goal": s["goal"], "customers": s["customers"],
+        "status": _status_by_seg.get(s["key"], {}), "channel": _chan_hint(s), **AUTOMATION[s["key"]],
+    } for s in rfm_segments],
+    "extra_groups": [
+        {"name": "إنفاق عالي وطلبات قليلة", "customers": int(len(_hm)), "text": f"إنفاقهم عالي وطلباتهم قليلة ({len(_hm)} عميل، آخر طلب بعد {int(_hm['recency'].mean()) if len(_hm) else 0} يوم في المتوسط). رسالة تذكير بمنتجات مناسبة، من غير خصم."},
+        {"name": "عملاء الخصم بس", "customers": 0, "text": "مفيش في الداتا عملاء بيشتروا بالخصم أكتر من الصدفة، فمفيش حملة خاصة بيهم."},
+    ],
+    "note": "كل التوقيتات والرسايل دي اقتراحات للتجربة. جرّبي كل واحدة على مجموعة صغيرة وقارنيها بمجموعة ماخدتش الرسالة قبل التعميم.",
+}
+
 (OUT / "customer_profiles.json").write_text(json.dumps(profiles, ensure_ascii=False), encoding="utf-8")
 (OUT / "overview.json").write_text(json.dumps(overview, ensure_ascii=False, indent=1), encoding="utf-8")
 
