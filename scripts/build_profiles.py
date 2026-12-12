@@ -97,9 +97,6 @@ order_level = (m.groupby("order_id")
                       spend=("sales_amount", "sum"), items=("quantity", "sum"))
                  .reset_index())
 order_level["has_discount"] = order_level["discount"] > 0
-# sales_amount في الداتا هو المبلغ بعد الخصم (سعر القطعة بيقل بنسبة الخصم بالظبط، اتأكدنا من ده على كل صنف)،
-# فالسعر قبل الخصم = المبلغ ÷ (1 - الخصم)
-order_level["gross"] = order_level["spend"] / (1 - order_level["discount"])
 
 delivered_orders = order_level[order_level["status"] == "Delivered"]
 delivered_lines = m[m["order_status"] == "Delivered"]
@@ -491,10 +488,7 @@ overview = {
     "customers": int(users.shape[0]),
     "orders_total": int(order_level.shape[0]),
     "orders_delivered": int(len(delivered_orders)),
-    "revenue_delivered": round(float(delivered_orders["spend"].sum()), 2),   # بعد الخصم
-    "revenue_before_discount": round(float(delivered_orders["gross"].sum()), 2),
-    "discount_value": round(float(delivered_orders["gross"].sum() - delivered_orders["spend"].sum()), 2),
-    "discount_value_share": round(float(1 - delivered_orders["spend"].sum() / delivered_orders["gross"].sum()), 4),
+    "revenue_delivered": round(float(delivered_orders["spend"].sum()), 2),
     "avg_order_value": round(float(delivered_orders["spend"].mean()), 2),
     "status_counts": order_level["status"].value_counts().to_dict(),
     "discount_order_share": round(base_discount_share, 3),
@@ -546,10 +540,9 @@ _d0 = m["order_date"].min()
 _act_first = int(_ol[_ol["order_date"] <= _d0 + pd.Timedelta(days=91)]["user_id"].nunique())
 _act_last = int(_ol[_ol["order_date"] >= data_end - pd.Timedelta(days=91)]["user_id"].nunique())
 _lapsed_n = sum(1 for p in profiles.values() if p.get("is_lapsed"))
-_dd = delivered_orders.groupby("has_discount").agg(items=("items", "mean"), value=("spend", "mean"), gross=("gross", "mean"))
+_dd = delivered_orders.groupby("has_discount").agg(items=("items", "mean"), value=("spend", "mean"))
 _items_d, _items_n = float(_dd.loc[True, "items"]), float(_dd.loc[False, "items"])
 _val_d, _val_n = float(_dd.loc[True, "value"]), float(_dd.loc[False, "value"])
-_gross_d = float(_dd.loc[True, "gross"])
 
 _title_off = ("الإجازات بتزوّد المبيعات" if _opd_off >= _opd_work * 1.10
               else "الإجازات بتقلّل المبيعات" if _opd_off <= _opd_work * 0.90
@@ -576,10 +569,9 @@ overview["key_findings"] = [
      "action": "ده أهم فرصة: ابعت عرض استرجاع للعملاء الغايبين (فلتر 'غايب عن معتاده' في القايمة)."},
     {"title": "الخصم مابيزوّدش حجم الطلب",
      "strength": "مؤشر",
-     "detail": (f"الطلب بخصم فيه {_items_d:.1f} قطعة بمتوسط قيمة {_gross_d:,.0f} قبل الخصم ({_val_d:,.0f} بعد الخصم)، "
+     "detail": (f"الطلب بخصم فيه {_items_d:.1f} قطعة بمتوسط قيمة {_val_d:,.0f}، "
                 f"والطلب من غير خصم فيه {_items_n:.1f} قطعة بمتوسط قيمة {_val_n:,.0f}. "
-                f"يعني الخصم ماغيّرش حجم الطلب ولا عدد القطع، وكلّفنا {overview['discount_value_share'] * 100:.0f}% من المبيعات "
-                f"({overview['discount_value']:,.0f})."),
+                f"يعني الخصم قلّل قيمة الطلب ومازوّدش عدد القطع."),
      "action": "بلاش خصومات عامة، وخلّي الخصم للعميل الغايب أو بحد أدنى للفاتورة. وجرّبوا ده على مجموعة صغيرة الأول."},
     {"title": "أنماط الإجازات والخصومات والفئات المفضلة لكل عميل قريبة من الصدفة",
      "strength": "واضح",
