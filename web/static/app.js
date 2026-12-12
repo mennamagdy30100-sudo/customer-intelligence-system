@@ -266,7 +266,7 @@ async function loadOverview() {
   $("#kpis").replaceChildren(
     kpi(fmt.format(o.customers), "عميل", "users", "var(--c1)"),
     kpi(fmt.format(o.orders_delivered), "طلب مُسلَّم", "bag", "var(--c2)"),
-    kpi(compact.format(o.revenue_delivered), "إجمالي المبيعات", "dollar", "var(--c3)", fmt.format(o.revenue_delivered)),
+    kpi(compact.format(o.revenue_delivered), "إجمالي المبيعات بعد الخصم", "dollar", "var(--c3)", `قبل الخصم ${compact.format(o.revenue_before_discount)}`),
     kpi(fmt1.format(o.avg_order_value), "متوسط قيمة الطلب", "receipt", "var(--c4)"),
     kpi(fmt.format(cs.lapsed), "عميل غايب عن معتاده", "alert", "var(--bad)", `${pct(cs.lapsed / o.customers)} من العملاء`)
   );
@@ -287,7 +287,7 @@ async function loadOverview() {
   donut($("#chart-categories"), [
     ...top.map((c) => ({ name: c.category, value: c.spend, color: CAT_COLORS[c.category] })),
     { name: "فئات أخرى", value: rest, color: OTHER },
-  ], { centerValue: compact.format(o.revenue_delivered), centerLabel: "إجمالي المبيعات", aria: "المبيعات حسب الفئة", fmtVal: (v) => fmt.format(v) });
+  ], { centerValue: compact.format(o.revenue_delivered), centerLabel: "المبيعات بعد الخصم", aria: "المبيعات حسب الفئة", fmtVal: (v) => fmt.format(v) });
 
   columnChart($("#chart-months"), o.monthly_revenue.map((m) => ({ label: monthName(m.month).slice(0, 4), tip: `${monthName(m.month)} ${m.month.slice(0, 4)}`, value: m.revenue })),
     { color: "var(--c2)", aria: "المبيعات الشهرية", fmtVal: (v) => fmt.format(v) });
@@ -415,7 +415,7 @@ async function renderProfile(uid) {
 
   const kpis = el("div", { class: "kpis" }, [
     kpi(fmt.format(p.orders_delivered), "طلب مُسلَّم", "bag", "var(--c2)"),
-    kpi(fmt.format(p.total_spend), "إجمالي الإنفاق", "dollar", "var(--c3)"),
+    kpi(fmt.format(p.total_spend), "إجمالي الإنفاق بعد الخصم", "dollar", "var(--c3)"),
     kpi(fmt1.format(p.avg_order_value), "متوسط الطلب", "receipt", "var(--c4)"),
     kpi(`${p.days_since_last_order} يوم`, "من آخر طلب", "alert", "var(--c1)"),
     kpi(p.avg_days_between_orders == null ? "-" : `${fmt1.format(p.avg_days_between_orders)} يوم`, "المعتاد بين طلباته", "chart", "var(--c1)"),
